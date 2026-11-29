@@ -138,6 +138,7 @@ namespace eka2l1::dispatch {
         bool auto_regen_mipmap_;
 
         bool enhanced_ = false;
+        std::int32_t upload_scale_ = 1;
         bool mipmap_gened_;
 
         struct image_info {
@@ -216,6 +217,14 @@ namespace eka2l1::dispatch {
 
         void set_enhanced(const bool opt);
         std::uint32_t effective_min_filter() const;
+
+        // Host texels per guest texel of level 0. Above 1 when a texture pack
+        // replaced the image with a larger one.
+        std::int32_t upload_scale() const {
+            return upload_scale_;
+        }
+
+        void set_upload_scale(const std::uint32_t target, const std::int32_t scale);
 
         void set_mipmap_generated(const bool opt);
         void define_image(std::uint32_t target, std::int32_t level, const eka2l1::vec2 &size,

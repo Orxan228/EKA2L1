@@ -31,8 +31,10 @@
 #include <system/epoc.h>
 #include <kernel/kernel.h>
 #include <config/config.h>
+#include <dispatch/libraries/gles_shared/texture_pack.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <type_traits>
 
@@ -2426,6 +2428,18 @@ namespace eka2l1::dispatch {
         ctx->cmd_builder_.set_swizzle(tex->handle_value(), swizz[0], swizz[1], swizz[2], swizz[3]);
     }
 
+    static texture_pack &get_configured_texture_pack(system *sys) {
+        texture_pack &pack = get_texture_pack();
+        config::state *conf = sys->get_config();
+
+        if (conf) {
+            // Relative to the emulator folder, which is the working directory on every frontend.
+            pack.configure(conf->texture_pack_dump, conf->texture_pack_replace, "textures");
+        }
+
+        return pack;
+    }
+
     static bool is_power_of_two(const std::int32_t v) {
         return (v > 0) && ((v & (v - 1)) == 0);
     }
@@ -2533,6 +2547,39 @@ namespace eka2l1::dispatch {
 
         const std::size_t needed_size = calculate_possible_upload_size(eka2l1::vec2(width, height), format, data_type, ctx->unpack_alignment_);
 
+        // Texture pack: dump the image and/or swap in a larger replacement. The
+        // game keeps seeing the original size, only the host copy changes.
+        texture_pack_image replacement;
+        bool replaced = false;
+
+        if ((dimension == 2) && (level == 0) && data_pixels) {
+            texture_pack &pack = get_configured_texture_pack(sys);
+
+            if (pack.active()) {
+                const std::string name = pack.make_name(data_pixels, width, height, format, data_type, ctx->unpack_alignment_);
+                pack.dump(name, data_pixels, width, height, format, data_type, ctx->unpack_alignment_);
+                replaced = pack.find_replacement(name, width, height, replacement);
+            }
+        }
+
+        const void *upload_data = data_pixels;
+        std::size_t upload_size = needed_size;
+        eka2l1::vec3 upload_dim(width, height, 0);
+        std::int32_t upload_alignment = ctx->unpack_alignment_;
+
+        if (replaced) {
+            internal_format_driver = drivers::texture_format::rgba;
+            format_driver = drivers::texture_format::rgba;
+            dtype = drivers::texture_data_type::ubyte;
+            swizzles = { drivers::channel_swizzle::red, drivers::channel_swizzle::green,
+                drivers::channel_swizzle::blue, drivers::channel_swizzle::alpha };
+
+            upload_data = replacement.rgba.data();
+            upload_size = replacement.rgba.size();
+            upload_dim = eka2l1::vec3(replacement.width, replacement.height, 0);
+            upload_alignment = 1;
+        }
+
         // TODO: border is ignored!
         if (!tex->handle_value()) {
             need_set_params = true;
@@ -2545,7 +2592,7 @@ namespace eka2l1::dispatch {
                 ctx->texture_pools_2d_.pop();
             } else {
                 drivers::handle new_h = drivers::create_texture(drv, dimension, static_cast<std::uint8_t>(level), internal_format_driver,
-                    format_driver, dtype, data_pixels, needed_size, eka2l1::vec3(width, height, 0), 0, ctx->unpack_alignment_);
+                    format_driver, dtype, upload_data, upload_size, upload_dim, 0, upload_alignment);
 
                 if (!new_h) {
                     controller.push_error(ctx, GL_INVALID_OPERATION);
@@ -2559,7 +2606,7 @@ namespace eka2l1::dispatch {
 
         if (need_reinstantiate) {
             ctx->cmd_builder_.recreate_texture(tex->handle_value(), dimension, static_cast<std::uint8_t>(level), internal_format_driver,
-                format_driver, dtype, data_pixels, needed_size, eka2l1::vec3(width, height, 0), 0, ctx->unpack_alignment_);
+                format_driver, dtype, upload_data, upload_size, upload_dim, 0, upload_alignment);
         }
 
         if (need_set_params) {
@@ -2570,6 +2617,10 @@ namespace eka2l1::dispatch {
         tex->set_internal_format(format);
         tex->set_size(eka2l1::vec2(width, height));
         tex->set_mipmap_generated(false);
+
+        if (level == 0) {
+            tex->set_upload_scale(target, replaced ? replacement.scale : 1);
+        }
 
         if (tex->auto_regenerate_mipmap()) {
             ctx->cmd_builder_.regenerate_mips(tex->handle_value());
@@ -2638,9 +2689,38 @@ namespace eka2l1::dispatch {
         get_data_type_to_upload(internal_format_driver, format_driver, dtype, swizzles, format, data_type, sys->get_graphics_driver()->is_stricted());
 
         const std::size_t needed_size = calculate_possible_upload_size(eka2l1::vec2(width, height), format, data_type, ctx->unpack_alignment_);
-        ctx->cmd_builder_.update_texture(tex->handle_value(), reinterpret_cast<const char*>(data_pixels), needed_size,
-            static_cast<std::uint8_t>(level), format_driver, dtype, eka2l1::vec3(xoffset, yoffset, 0), eka2l1::vec3(width, height, 0),
-            0, ctx->unpack_alignment_);
+        const std::int32_t scale = tex->upload_scale();
+
+        if ((level == 0) && (scale > 1)) {
+            // The host copy is a larger texture pack image. Blow the update up to
+            // match so the region still lands where the game expects it.
+            std::vector<std::uint8_t> rgba;
+            if (!texture_pack_to_rgba(rgba, data_pixels, width, height, format, data_type, ctx->unpack_alignment_)) {
+                LOG_WARN(HLE_DISPATCHER, "Sub image update in format 0x{:X}/0x{:X} on a replaced texture skipped", format, data_type);
+                return;
+            }
+
+            const std::int32_t scaled_width = width * scale;
+            const std::int32_t scaled_height = height * scale;
+            std::vector<std::uint8_t> scaled(static_cast<std::size_t>(scaled_width) * scaled_height * 4);
+
+            for (std::int32_t y = 0; y < scaled_height; y++) {
+                const std::uint8_t *src_row = rgba.data() + static_cast<std::size_t>(y / scale) * width * 4;
+                std::uint8_t *dst_row = scaled.data() + static_cast<std::size_t>(y) * scaled_width * 4;
+
+                for (std::int32_t x = 0; x < scaled_width; x++) {
+                    std::memcpy(dst_row + x * 4, src_row + (x / scale) * 4, 4);
+                }
+            }
+
+            ctx->cmd_builder_.update_texture(tex->handle_value(), reinterpret_cast<const char *>(scaled.data()), scaled.size(),
+                0, drivers::texture_format::rgba, drivers::texture_data_type::ubyte, eka2l1::vec3(xoffset * scale, yoffset * scale, 0),
+                eka2l1::vec3(scaled_width, scaled_height, 0), 0, 1);
+        } else {
+            ctx->cmd_builder_.update_texture(tex->handle_value(), reinterpret_cast<const char*>(data_pixels), needed_size,
+                static_cast<std::uint8_t>(level), format_driver, dtype, eka2l1::vec3(xoffset, yoffset, 0), eka2l1::vec3(width, height, 0),
+                0, ctx->unpack_alignment_);
+        }
 
         tex->set_mipmap_generated(false);
 
@@ -2655,6 +2735,15 @@ namespace eka2l1::dispatch {
         images_[{target, level}] = {size, format, compressed, 1.0f};
         if (level == 0) {
             current_scale_ = 1.0f;
+        }
+    }
+
+    void gles_driver_texture::set_upload_scale(const std::uint32_t target, const std::int32_t scale) {
+        upload_scale_ = scale;
+
+        auto image = images_.find({ target, 0 });
+        if (image != images_.end()) {
+            image->second.scale = static_cast<float>(scale);
         }
     }
 
