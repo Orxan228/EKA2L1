@@ -293,6 +293,7 @@ namespace eka2l1::drivers {
     static constexpr const char *sprite_norm_f_path = "resources//sprite_norm.frag";
     static constexpr const char *sprite_mask_f_path = "resources//sprite_mask.frag";
     static constexpr const char *sprite_upscaled_f_path = "resources//sprite_upscaled.frag";
+    static constexpr const char *postfx_f_path = "resources//postfx.frag";
     static constexpr const char *brush_v_path = "resources//brush.vert";
     static constexpr const char *brush_f_path = "resources//brush.frag";
     static constexpr const char *pen_v_path = "resources//pen.vert";
@@ -320,6 +321,27 @@ namespace eka2l1::drivers {
         upscale_program->create(this, sprite_norm_vertex_module.get(), sprite_upscale_fragment_module.get());
         brush_program->create(this, brush_vertex_module.get(), brush_fragment_module.get());
         pen_program->create(this, pen_vertex_module.get(), pen_fragment_module.get());
+
+        // The grading pass is optional: if the shader is missing or fails to build,
+        // the screen is simply drawn with the plain sprite program.
+        {
+            auto postfx_fragment_module = std::make_unique<ogl_shader_module>(eka2l1::runtime_resource_path(eka2l1::host_path{postfx_f_path}), shader_module_type::fragment);
+            postfx_program = std::make_unique<ogl_shader_program>();
+            postfx_ready_ = postfx_program->create(this, sprite_norm_vertex_module.get(), postfx_fragment_module.get());
+
+            if (postfx_ready_) {
+                proj_postfx_loc_ = postfx_program->get_uniform_location("u_proj").value_or(-1);
+                model_postfx_loc_ = postfx_program->get_uniform_location("u_model").value_or(-1);
+                color_postfx_loc_ = postfx_program->get_uniform_location("u_color").value_or(-1);
+                step_postfx_loc_ = postfx_program->get_uniform_location("u_step").value_or(-1);
+                grade_postfx_loc_ = postfx_program->get_uniform_location("u_grade").value_or(-1);
+                detail_postfx_loc_ = postfx_program->get_uniform_location("u_detail").value_or(-1);
+                in_position_loc_postfx_ = postfx_program->get_attrib_location("in_position").value_or(-1);
+                in_texcoord_loc_postfx_ = postfx_program->get_attrib_location("in_texcoord").value_or(-1);
+            } else {
+                LOG_WARN(DRIVER_GRAPHICS, "Post-processing shader unavailable, drawing the screen without it");
+            }
+        }
 
         for (int i = 0; i < GL_BACKEND_MAX_VBO_SLOTS; i++) {
             vbo_slots_[i] = 0;
@@ -457,6 +479,15 @@ namespace eka2l1::drivers {
         pending_upscale_shader_.clear();
     }
 
+    void ogl_graphics_driver::set_postfx_params(const float contrast, const float saturation, const float dehaze,
+        const float clarity, const float sharpen) {
+        postfx_grade_[0] = contrast;
+        postfx_grade_[1] = saturation;
+        postfx_grade_[2] = dehaze;
+        postfx_detail_[0] = clarity;
+        postfx_detail_[1] = sharpen;
+    }
+
     void ogl_graphics_driver::set_upscale_shader(const std::string &name) {
         if (name.empty()) {
             pending_upscale_shader_ = "Default";
@@ -585,9 +616,14 @@ namespace eka2l1::drivers {
         unpack_u64_to_2u32(cmd.data_[2], dest_rect.top.x, dest_rect.top.y);
         unpack_u64_to_2u32(cmd.data_[3], dest_rect.size.x, dest_rect.size.y);
 
+        const bool use_postfx = (flags & bitmap_draw_flag_use_postfx) && !(flags & bitmap_draw_flag_use_upscale_shader)
+            && postfx_ready_ && !mask_draw_texture && !mask_bmp;
+
         if (flags & bitmap_draw_flag_use_upscale_shader) {
             commit_upscale_shader_change();
             upscale_program->use(this);
+        } else if (use_postfx) {
+            postfx_program->use(this);
         } else {
             if (mask_bmp) {
                 mask_program->use(this);
@@ -705,6 +741,8 @@ namespace eka2l1::drivers {
 
         if (flags & bitmap_draw_flag_use_upscale_shader) {
             position_loc = in_position_loc_upscale;
+        } else if (use_postfx) {
+            position_loc = in_position_loc_postfx_;
         } else {
             position_loc = mask_draw_texture ? in_position_loc_mask : in_position_loc;
         }
@@ -716,6 +754,8 @@ namespace eka2l1::drivers {
 
         if (flags & bitmap_draw_flag_use_upscale_shader) {
             texcoord_loc = in_texcoord_loc_upscale;
+        } else if (use_postfx) {
+            texcoord_loc = in_texcoord_loc_postfx_;
         } else {
             texcoord_loc = mask_draw_texture ? in_texcoord_loc_mask : in_texcoord_loc;
         }
@@ -776,6 +816,21 @@ namespace eka2l1::drivers {
 
             glUniform2fv(texel_delta_upscaled_loc_, 1, texel_delta);
             glUniform2fv(pixel_delta_upscaled_loc_, 1, pixel_delta);
+        } else if (use_postfx) {
+            glUniformMatrix4fv(model_postfx_loc_, 1, false, glm::value_ptr(model_matrix));
+            glUniformMatrix4fv(proj_postfx_loc_, 1, false, glm::value_ptr(projection_matrix));
+            glUniform4fv(color_postfx_loc_, 1, color);
+
+            // One destination pixel expressed in texture coordinates. The screen texture
+            // may be supersampled, so neighbours are taken at output resolution, not texel.
+            const float step[2] = {
+                (static_cast<float>(source_rect.size.x) / static_cast<float>(draw_texture->get_size().x)) / static_cast<float>(dest_rect.size.x),
+                (static_cast<float>(source_rect.size.y) / static_cast<float>(draw_texture->get_size().y)) / static_cast<float>(dest_rect.size.y)
+            };
+
+            glUniform2fv(step_postfx_loc_, 1, step);
+            glUniform4fv(grade_postfx_loc_, 1, postfx_grade_);
+            glUniform2fv(detail_postfx_loc_, 1, postfx_detail_);
         } else {
             glUniformMatrix4fv((mask_draw_texture ? model_loc_mask : model_loc), 1, false, glm::value_ptr(model_matrix));
             glUniformMatrix4fv((mask_draw_texture ? proj_loc_mask : proj_loc), 1, false, glm::value_ptr(projection_matrix));

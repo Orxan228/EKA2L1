@@ -23,6 +23,7 @@
 #include <android/state.h>
 
 #include <drivers/camera/camera_collection.h>
+#include <drivers/graphics/graphics.h>
 
 #include <package/manager.h>
 #include <system/devices.h>
@@ -558,6 +559,10 @@ namespace eka2l1::android {
             std::uint32_t flags = 0;
             if (scr->flags_ & epoc::screen::FLAG_SCREEN_UPSCALE_FACTOR_LOCK) {
                 flags |= drivers::bitmap_draw_flag_use_upscale_shader;
+            } else if (conf->post_processing) {
+                flags |= drivers::bitmap_draw_flag_use_postfx;
+                sys->get_graphics_driver()->set_postfx_params(conf->pfx_contrast / 100.0f, conf->pfx_saturation / 100.0f,
+                    conf->pfx_dehaze / 100.0f, conf->pfx_clarity / 100.0f, conf->pfx_sharpen / 100.0f);
             }
 
             // A supersampled screen is larger than its destination, so it has to be

@@ -190,6 +190,15 @@ namespace eka2l1::drivers {
         virtual void set_upscale_shader(const std::string &name) = 0;
         virtual std::string get_active_upscale_shader() const = 0;
 
+        /**
+         * @brief Set the parameters of the final colour grading pass.
+         *
+         * Values are plain multipliers/amounts: contrast and saturation around 1.0,
+         * dehaze, clarity and sharpen from 0.0 (off) upwards.
+         */
+        virtual void set_postfx_params(const float contrast, const float saturation, const float dehaze,
+            const float clarity, const float sharpen) {}
+
         virtual bool support_extension(const graphics_driver_extension ext) = 0;
         virtual bool query_extension_value(const graphics_driver_extension_query query, void *data_ptr) = 0;
     };

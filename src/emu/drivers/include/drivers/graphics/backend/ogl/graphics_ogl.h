@@ -77,6 +77,7 @@ namespace eka2l1::drivers {
         std::unique_ptr<ogl_shader_program> mask_program;
         std::unique_ptr<ogl_shader_program> pen_program;
         std::unique_ptr<ogl_shader_program> upscale_program;
+        std::unique_ptr<ogl_shader_program> postfx_program;
 
         GLuint sprite_vao;
         GLuint sprite_vbo;
@@ -98,6 +99,18 @@ namespace eka2l1::drivers {
         GLint model_upscaled_loc;
         GLint flip_upscaled_loc;
         GLint texel_delta_upscaled_loc_;
+
+        bool postfx_ready_ = false;
+        GLint proj_postfx_loc_ = -1;
+        GLint model_postfx_loc_ = -1;
+        GLint color_postfx_loc_ = -1;
+        GLint step_postfx_loc_ = -1;
+        GLint grade_postfx_loc_ = -1;
+        GLint detail_postfx_loc_ = -1;
+        GLint in_position_loc_postfx_ = -1;
+        GLint in_texcoord_loc_postfx_ = -1;
+        float postfx_grade_[4] = { 1.15f, 1.18f, 0.30f, 0.0f };
+        float postfx_detail_[2] = { 0.40f, 0.35f };
         GLint pixel_delta_upscaled_loc_;
 
         GLint color_loc_brush;
@@ -221,6 +234,8 @@ namespace eka2l1::drivers {
         void wait_for(int *status) override;
         void set_upscale_shader(const std::string &name) override;
         std::string get_active_upscale_shader() const override;
+        void set_postfx_params(const float contrast, const float saturation, const float dehaze,
+            const float clarity, const float sharpen) override;
 
         bool support_extension(const graphics_driver_extension ext) override;
         bool query_extension_value(const graphics_driver_extension_query query, void *data_ptr) override;

@@ -167,6 +167,12 @@ namespace eka2l1::config {
         int supersampling { 2 };
         bool texture_pack_dump { false };
         bool texture_pack_replace { true };
+        bool post_processing { true };
+        int pfx_contrast { 115 };
+        int pfx_saturation { 118 };
+        int pfx_dehaze { 30 };
+        int pfx_clarity { 40 };
+        int pfx_sharpen { 35 };
         bool hide_system_apps { true };
 
         keybind_profile keybinds;

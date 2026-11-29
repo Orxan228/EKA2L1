@@ -95,7 +95,8 @@ namespace eka2l1::drivers {
         bitmap_draw_flag_invert_mask = 1 << 1,
         bitmap_draw_flag_flip = 1 << 2,
         bitmap_draw_flag_flat_blending = 1 << 3,
-        bitmap_draw_flag_use_upscale_shader = 1 << 4        // Only apply to non-mask draw
+        bitmap_draw_flag_use_upscale_shader = 1 << 4,       // Only apply to non-mask draw
+        bitmap_draw_flag_use_postfx = 1 << 5                // Colour grade + sharpen pass, non-mask draw only
     };
 
     enum pen_style : std::uint8_t {
