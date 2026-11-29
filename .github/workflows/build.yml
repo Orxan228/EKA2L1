@@ -19,6 +19,7 @@ name: C/C++ CI
 
 on:
   push:
+    branches-ignore: [revived]
   pull_request:
   workflow_dispatch:
 
