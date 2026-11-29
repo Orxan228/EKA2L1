@@ -105,6 +105,7 @@ public class EmulatorActivity extends AppCompatActivity {
     private SteeringView steering;
     private static final String PREF_TOUCH_STEERING = "touch_steering";
     private static final String PREF_SWAP_STEERING = "swap_steering";
+    private static final String PREF_JOYSTICK_STEERING = "joystick_steering";
     private long uid;
     private boolean launched;
     private boolean statusBarEnabled;
@@ -138,6 +139,7 @@ public class EmulatorActivity extends AppCompatActivity {
         overlayView = findViewById(R.id.overlay);
         steering = new SteeringView(findViewById(R.id.emulator_frame));
         steering.setSwapped(getSharedPreferences("revived", MODE_PRIVATE).getBoolean(PREF_SWAP_STEERING, false));
+        steering.setJoystick(getSharedPreferences("revived", MODE_PRIVATE).getBoolean(PREF_JOYSTICK_STEERING, true));
         steering.setActive(getSharedPreferences("revived", MODE_PRIVATE).getBoolean(PREF_TOUCH_STEERING, false));
 
         String name;
@@ -343,6 +345,7 @@ public class EmulatorActivity extends AppCompatActivity {
         actionScreenshot = menu.findItem(R.id.action_screenshot);
         menu.findItem(R.id.action_touch_steering).setChecked(steering.isActive());
         menu.findItem(R.id.action_swap_steering).setChecked(steering.isSwapped());
+        menu.findItem(R.id.action_joystick_steering).setChecked(steering.isJoystick());
         if (!getSupportActionBar().isShowing()) {
             actionScreenshot.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         }
@@ -369,6 +372,12 @@ public class EmulatorActivity extends AppCompatActivity {
             item.setChecked(swap);
             steering.setSwapped(swap);
             getSharedPreferences("revived", MODE_PRIVATE).edit().putBoolean(PREF_SWAP_STEERING, swap).apply();
+            return true;
+        } else if (id == R.id.action_joystick_steering) {
+            boolean stick = !item.isChecked();
+            item.setChecked(stick);
+            steering.setJoystick(stick);
+            getSharedPreferences("revived", MODE_PRIVATE).edit().putBoolean(PREF_JOYSTICK_STEERING, stick).apply();
             return true;
         } else if (id == R.id.action_show_edit && keyboard instanceof FixedKeyboard) {
             params.vkShowEditKey = !item.isChecked();

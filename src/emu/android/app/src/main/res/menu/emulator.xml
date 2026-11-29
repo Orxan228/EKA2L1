@@ -11,6 +11,10 @@
         android:checkable="true"
         android:title="@string/touch_steering" />
     <item
+        android:id="@+id/action_joystick_steering"
+        android:checkable="true"
+        android:title="@string/joystick_steering" />
+    <item
         android:id="@+id/action_swap_steering"
         android:checkable="true"
         android:title="@string/swap_steering" />

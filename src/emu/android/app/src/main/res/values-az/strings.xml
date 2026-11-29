@@ -19,6 +19,7 @@
     <string name="rename">Yenidən adlandır</string>
     <string name="save_log">Jurnalı saxla</string>
     <string name="touch_steering">Toxunuşla idarəetmə</string>
+    <string name="joystick_steering">Coystik ilə idarəetmə</string>
     <string name="swap_steering">İdarəetmə istiqamətini dəyiş</string>
     <string name="take_screenshot">Take screenshot</string>
     <string name="screenshot">Screenshot</string>
