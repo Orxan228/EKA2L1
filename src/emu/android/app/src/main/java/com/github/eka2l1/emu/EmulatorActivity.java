@@ -64,6 +64,7 @@ import com.github.eka2l1.config.ProfileModel;
 import com.github.eka2l1.config.ProfilesManager;
 import com.github.eka2l1.emu.overlay.FixedKeyboard;
 import com.github.eka2l1.emu.overlay.OverlayView;
+import com.github.eka2l1.emu.overlay.SteeringView;
 import com.github.eka2l1.emu.overlay.VirtualKeyboard;
 import com.github.eka2l1.settings.AppDataStore;
 import com.github.eka2l1.settings.KeyMapper;
@@ -101,6 +102,8 @@ public class EmulatorActivity extends AppCompatActivity {
 
     private Toolbar toolbar;
     private OverlayView overlayView;
+    private SteeringView steering;
+    private static final String PREF_TOUCH_STEERING = "touch_steering";
     private long uid;
     private boolean launched;
     private boolean statusBarEnabled;
@@ -132,6 +135,8 @@ public class EmulatorActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_emulator);
         overlayView = findViewById(R.id.overlay);
+        steering = new SteeringView(findViewById(R.id.emulator_frame));
+        steering.setActive(getSharedPreferences("revived", MODE_PRIVATE).getBoolean(PREF_TOUCH_STEERING, false));
 
         String name;
         String deviceCode;
@@ -334,6 +339,7 @@ public class EmulatorActivity extends AppCompatActivity {
             menu.findItem(R.id.action_show_edit).setChecked(params.vkShowEditKey);
         }
         actionScreenshot = menu.findItem(R.id.action_screenshot);
+        menu.findItem(R.id.action_touch_steering).setChecked(steering.isActive());
         if (!getSupportActionBar().isShowing()) {
             actionScreenshot.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         }
@@ -349,6 +355,12 @@ public class EmulatorActivity extends AppCompatActivity {
             saveLog();
         } else if (id == R.id.action_screenshot) {
             saveScreenshot();
+        } else if (id == R.id.action_touch_steering) {
+            boolean enable = !item.isChecked();
+            item.setChecked(enable);
+            steering.setActive(enable);
+            getSharedPreferences("revived", MODE_PRIVATE).edit().putBoolean(PREF_TOUCH_STEERING, enable).apply();
+            return true;
         } else if (id == R.id.action_show_edit && keyboard instanceof FixedKeyboard) {
             params.vkShowEditKey = !item.isChecked();
             item.setChecked(params.vkShowEditKey);

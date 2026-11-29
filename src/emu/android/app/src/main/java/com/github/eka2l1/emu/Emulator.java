@@ -799,6 +799,12 @@ public class Emulator {
 
     public static native void touchScreen(int x, int y, int z, int action, int id);
 
+    /**
+     * Replace the device accelerometer with a fixed reading (in m/s2, guest axes),
+     * or go back to the real sensor when enabled is false.
+     */
+    public static native void setTiltOverride(boolean enabled, float x, float y, float z);
+
     public static native int installApp(String path);
 
     public static native String[] getDevices();

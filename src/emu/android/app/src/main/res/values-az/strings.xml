@@ -18,6 +18,7 @@
     <string name="exit">Çıxış</string>
     <string name="rename">Yenidən adlandır</string>
     <string name="save_log">Jurnalı saxla</string>
+    <string name="touch_steering">Toxunuşla idarəetmə</string>
     <string name="take_screenshot">Take screenshot</string>
     <string name="screenshot">Screenshot</string>
     <string name="take_screenshot_success">Screenshot saved to %s!</string>

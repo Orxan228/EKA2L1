@@ -218,6 +218,20 @@ Java_com_github_eka2l1_emu_Emulator_pressKey(JNIEnv *env, jclass clazz, jint key
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_github_eka2l1_emu_Emulator_setTiltOverride(JNIEnv *env, jclass clazz, jboolean enabled,
+    jfloat x, jfloat y, jfloat z) {
+    if (!state || !state->sensor_driver) {
+        return;
+    }
+    if (enabled) {
+        const double values[3] = { x, y, z };
+        state->sensor_driver->set_acceleration_override(values);
+    } else {
+        state->sensor_driver->set_acceleration_override(nullptr);
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_github_eka2l1_emu_Emulator_touchScreen(JNIEnv *env, jclass clazz, jint x, jint y,
     jint z, jint action, jint pointer_id) {
     auto control_guard = lock_debug_control();
