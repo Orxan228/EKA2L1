@@ -2537,6 +2537,16 @@ namespace eka2l1::dispatch {
 
         std::uint8_t dimension = (target == GL_TEXTURE_2D_EMU) ? 2 : static_cast<std::uint8_t>(target - GL_TEXTURE_CUBE_MAP_POSITIVE_X_EMU + 4);
 
+        if ((level > 0) && (dimension == 2) && (tex->upload_scale() > 1) && tex->handle_value()) {
+            // Level 0 came from a texture pack and is larger than the game thinks.
+            // Its own smaller levels would leave the host mip chain with mismatched
+            // sizes, which makes the texture incomplete and it samples as black.
+            // Build the chain from the replacement instead.
+            ctx->cmd_builder_.regenerate_mips(tex->handle_value());
+            tex->set_mipmap_generated(true);
+            return;
+        }
+
         drivers::texture_format internal_format_driver;
         drivers::texture_format format_driver;
         drivers::texture_data_type dtype;
@@ -2690,6 +2700,13 @@ namespace eka2l1::dispatch {
 
         const std::size_t needed_size = calculate_possible_upload_size(eka2l1::vec2(width, height), format, data_type, ctx->unpack_alignment_);
         const std::int32_t scale = tex->upload_scale();
+
+        if ((level > 0) && (scale > 1)) {
+            // Same as in glTexImage2D: lower levels of a replaced texture are derived from it.
+            ctx->cmd_builder_.regenerate_mips(tex->handle_value());
+            tex->set_mipmap_generated(true);
+            return;
+        }
 
         if ((level == 0) && (scale > 1)) {
             // The host copy is a larger texture pack image. Blow the update up to
