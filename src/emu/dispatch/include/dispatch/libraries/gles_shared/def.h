@@ -136,6 +136,8 @@ namespace eka2l1::dispatch {
         float current_scale_;
 
         bool auto_regen_mipmap_;
+
+        bool enhanced_ = false;
         bool mipmap_gened_;
 
         struct image_info {
@@ -204,6 +206,16 @@ namespace eka2l1::dispatch {
         void set_auto_regenerate_mipmap(const bool opt) {
             auto_regen_mipmap_ = opt;
         }
+
+        // Set when the emulator builds the mip chain itself and samples the
+        // texture with trilinear/anisotropic filtering, see
+        // enhance_texture_filtering in the config.
+        bool enhanced() const {
+            return enhanced_;
+        }
+
+        void set_enhanced(const bool opt);
+        std::uint32_t effective_min_filter() const;
 
         void set_mipmap_generated(const bool opt);
         void define_image(std::uint32_t target, std::int32_t level, const eka2l1::vec2 &size,

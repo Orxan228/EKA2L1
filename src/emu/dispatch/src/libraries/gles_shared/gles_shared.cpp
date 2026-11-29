@@ -30,6 +30,7 @@
 #include <drivers/graphics/graphics.h>
 #include <system/epoc.h>
 #include <kernel/kernel.h>
+#include <config/config.h>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -1069,10 +1070,41 @@ namespace eka2l1::dispatch {
         }
     }
 
+    std::uint32_t gles_driver_texture::effective_min_filter() const {
+        if (!enhanced_) {
+            return min_filter_;
+        }
+
+        // Nearest is usually picked on purpose (pixel art, lookup tables), leave it alone.
+        // Everything else gets full trilinear now that a complete mip chain exists.
+        switch (min_filter_) {
+        case GL_NEAREST_EMU:
+        case GL_NEAREST_MIPMAP_NEAREST_EMU:
+            return min_filter_;
+
+        default:
+            return GL_LINEAR_MIPMAP_LINEAR_EMU;
+        }
+    }
+
+    void gles_driver_texture::set_enhanced(const bool opt) {
+        if (enhanced_ == opt) {
+            return;
+        }
+
+        enhanced_ = opt;
+
+        if (change_flags_ == 0) {
+            namespace_.texture_update_list_.push(&update_link_);
+        }
+
+        change_flags_ |= FLAG_MIN_FILTER_CHANGED;
+    }
+
     void gles_driver_texture::update() {
         if (change_flags_ & FLAG_MIN_FILTER_CHANGED) {
             drivers::filter_option opt;
-            if (gl_enum_to_min_filter(min_filter_, opt)) {
+            if (gl_enum_to_min_filter(effective_min_filter(), opt)) {
                 context().cmd_builder_.set_texture_filter(driver_handle_, true, opt);
             }
         }
@@ -1210,7 +1242,7 @@ namespace eka2l1::dispatch {
 
         drivers::filter_option fil_mag, fil_min;
         gl_enum_to_mag_filter(mag_filter_, fil_mag);
-        gl_enum_to_min_filter(min_filter_, fil_min);
+        gl_enum_to_min_filter(effective_min_filter(), fil_min);
 
         context().cmd_builder_.set_texture_filter(driver_handle_, true, fil_min);
         context().cmd_builder_.set_texture_filter(driver_handle_, false, fil_mag);
@@ -2394,6 +2426,51 @@ namespace eka2l1::dispatch {
         ctx->cmd_builder_.set_swizzle(tex->handle_value(), swizz[0], swizz[1], swizz[2], swizz[3]);
     }
 
+    static bool is_power_of_two(const std::int32_t v) {
+        return (v > 0) && ((v & (v - 1)) == 0);
+    }
+
+    // Old phone games mostly ship a single mip level and sample it with plain
+    // GL_LINEAR, which shimmers badly once the frame is rendered at modern
+    // resolutions. When enabled, build the mip chain on the host and sample
+    // it trilinear with anisotropic filtering. Only plain 2D uploads with
+    // data are touched: render targets, cube maps and textures that bring
+    // their own mip levels keep their original behaviour.
+    static void try_enhance_texture(system *sys, egl_context_es_shared *ctx, gles_driver_texture *tex,
+        const std::uint32_t target, const std::int32_t level, const std::int32_t width, const std::int32_t height,
+        const void *data_pixels) {
+        config::state *conf = sys->get_config();
+        if (!conf || !conf->enhance_texture_filtering || (target != GL_TEXTURE_2D_EMU)) {
+            return;
+        }
+
+        if (level != 0) {
+            // The game provides its own mip chain, don't overwrite it.
+            tex->set_enhanced(false);
+            return;
+        }
+
+        if (!data_pixels || !is_power_of_two(width) || !is_power_of_two(height) || (width < 4) || (height < 4)) {
+            return;
+        }
+
+        ctx->cmd_builder_.regenerate_mips(tex->handle_value());
+        tex->set_mipmap_generated(true);
+        tex->set_enhanced(true);
+
+        drivers::graphics_driver *drv = sys->get_graphics_driver();
+        if ((conf->max_texture_anisotropy > 1) && drv->support_extension(drivers::graphics_driver_extension_anisotrophy_filtering)) {
+            float host_max = 1.0f;
+            drv->query_extension_value(drivers::graphics_driver_extension_query_max_texture_max_anisotrophy, &host_max);
+
+            const float wanted = std::min(static_cast<float>(conf->max_texture_anisotropy), host_max);
+            if ((wanted > 1.0f) && (tex->max_anisotrophy() != wanted)) {
+                ctx->cmd_builder_.set_texture_anisotrophy(tex->handle_value(), wanted);
+                tex->set_max_anisotrophy(wanted);
+            }
+        }
+    }
+
     BRIDGE_FUNC_LIBRARY(void, gl_tex_image_2d_emu, std::uint32_t target, std::int32_t level, std::int32_t internal_format,
         std::int32_t width, std::int32_t height, std::int32_t border, std::uint32_t format, std::uint32_t data_type,
         void *data_pixels) {
@@ -2497,6 +2574,8 @@ namespace eka2l1::dispatch {
         if (tex->auto_regenerate_mipmap()) {
             ctx->cmd_builder_.regenerate_mips(tex->handle_value());
             tex->set_mipmap_generated(true);
+        } else {
+            try_enhance_texture(sys, ctx, tex, target, level, width, height, data_pixels);
         }
 
         ctx->cmd_builder_.set_swizzle(tex->handle_value(), swizzles[0], swizzles[1], swizzles[2], swizzles[3]);
@@ -2565,7 +2644,7 @@ namespace eka2l1::dispatch {
 
         tex->set_mipmap_generated(false);
 
-        if (tex->auto_regenerate_mipmap()) {
+        if (tex->auto_regenerate_mipmap() || (tex->enhanced() && (level == 0))) {
             ctx->cmd_builder_.regenerate_mips(tex->handle_value());
             tex->set_mipmap_generated(true);
         }
@@ -2668,7 +2747,7 @@ namespace eka2l1::dispatch {
         ctx.cmd_builder_.copy_framebuffer_to_texture(source, handle_value(), dimension, level, source_rect, dest_rect,
             info.format == GL_ALPHA_EMU || info.format == GL_LUMINANCE_ALPHA_EMU);
         set_mipmap_generated(false);
-        if (auto_regenerate_mipmap() && level == 0) {
+        if ((auto_regenerate_mipmap() || enhanced_) && level == 0) {
             ctx.cmd_builder_.regenerate_mips(handle_value());
             set_mipmap_generated(true);
         }
