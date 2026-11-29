@@ -1094,6 +1094,8 @@ namespace eka2l1::epoc {
             if (correct_display_scale_factor < 1.0f) {
                 correct_display_scale_factor = 1.0f;
             }
+
+            correct_display_scale_factor *= supersample_factor;
         }
 
         try_change_display_rescale(driver, correct_display_scale_factor);

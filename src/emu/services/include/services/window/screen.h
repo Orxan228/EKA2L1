@@ -83,6 +83,11 @@ namespace eka2l1::epoc {
         float logic_scale_factor_y;
         float requested_ui_scale_factor;
 
+        // Extra factor applied on top of the host/guest ratio. Above 1 the
+        // screen renders at a higher resolution than the host window and is
+        // filtered down when presented (supersampling).
+        float supersample_factor = 1.0f;
+
         // The root window, used to traverse window tree
         // Draw order will be child in front of parent, newer in front of older.
         std::unique_ptr<epoc::window> root;

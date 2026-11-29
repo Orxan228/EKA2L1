@@ -164,6 +164,7 @@ namespace eka2l1::config {
         bool enable_hw_gles1 { true };
         bool enhance_texture_filtering { true };
         int max_texture_anisotropy { 16 };
+        int supersampling { 2 };
         bool hide_system_apps { true };
 
         keybind_profile keybinds;

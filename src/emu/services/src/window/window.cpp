@@ -2281,6 +2281,16 @@ namespace eka2l1 {
         }
     }
 
+    static float get_supersample_factor(kernel_system *kern) {
+        const config::state *conf = kern->get_config();
+        if (!conf) {
+            return 1.0f;
+        }
+
+        // 2 already means four times the pixels at phone resolutions, anything past 4 is a waste.
+        return static_cast<float>(std::clamp(conf->supersampling, 1, 4));
+    }
+
     static void create_screen_buffer_for_dsa(kernel_system *kern, epoc::screen *scr) {
         // Try to create memory chunk at kernel mapping, for DSA
         const std::string chunk_name = fmt::format("ScreenBuffer{}", scr->number);
@@ -2312,6 +2322,7 @@ namespace eka2l1 {
 
         // Create first screen
         screens = new epoc::screen(0, get_screen_config(0), kern->is_eka1());
+        screens->supersample_factor = get_supersample_factor(kern);
         screens->set_is_screenplay_architecture(is_screenplay);
         screens->set_min_row_pixels(min_row_pixels);
 
@@ -2321,6 +2332,7 @@ namespace eka2l1 {
         // Create other available screens. Plugged in screen later will be created explicitly
         for (std::size_t i = 0; i < screen_configs.size() - 1; i++) {
             crr->next = new epoc::screen(1, get_screen_config(1), kern->is_eka1());
+            crr->next->supersample_factor = get_supersample_factor(kern);
             crr->next->set_is_screenplay_architecture(is_screenplay);
             crr->next->set_min_row_pixels(min_row_pixels);
 

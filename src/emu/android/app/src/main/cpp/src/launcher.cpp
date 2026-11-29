@@ -560,8 +560,14 @@ namespace eka2l1::android {
                 flags |= drivers::bitmap_draw_flag_use_upscale_shader;
             }
 
-            builder.set_texture_filter(scr->screen_texture, true, filter);
-            builder.set_texture_filter(scr->screen_texture, false, filter);
+            // A supersampled screen is larger than its destination, so it has to be
+            // filtered down. Nearest would just drop samples and bring the jaggies back.
+            const bool supersampled = (scr->supersample_factor > 1.0f)
+                && !(scr->flags_ & epoc::screen::FLAG_SCREEN_UPSCALE_FACTOR_LOCK);
+            const drivers::filter_option screen_filter = supersampled ? drivers::filter_option::linear : filter;
+
+            builder.set_texture_filter(scr->screen_texture, true, screen_filter);
+            builder.set_texture_filter(scr->screen_texture, false, screen_filter);
             builder.draw_bitmap(scr->screen_texture, 0, dest, src, eka2l1::vec2(0, 0),
                                  static_cast<float>(scr->ui_rotation), flags);
         }
