@@ -56,6 +56,7 @@ public class SteeringView {
     private final Button right;
 
     private boolean active;
+    private boolean swapped;
     private float steer;
     private long lastFrameNanos;
 
@@ -149,6 +150,16 @@ public class SteeringView {
         return active;
     }
 
+    /** Flip which way the buttons turn, for games that read the roll the other way. */
+    public void setSwapped(boolean swap) {
+        swapped = swap;
+        sendTilt();
+    }
+
+    public boolean isSwapped() {
+        return swapped;
+    }
+
     private float target() {
         float t = 0.0f;
         if (left.held) t += 1.0f;
@@ -160,8 +171,8 @@ public class SteeringView {
         if (!active) {
             return;
         }
-        // Positive Y rolls the car left in the guest's axes.
-        float side = steer * FULL_LOCK;
+        // In NFS Shift a negative Y component turns the car left.
+        float side = (swapped ? steer : -steer) * FULL_LOCK;
         float down = (float) Math.sqrt(Math.max(0.0f, 1.0f - side * side));
         Emulator.setTiltOverride(true, 0.0f, side * GRAVITY, down * GRAVITY);
     }

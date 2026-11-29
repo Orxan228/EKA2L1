@@ -104,6 +104,7 @@ public class EmulatorActivity extends AppCompatActivity {
     private OverlayView overlayView;
     private SteeringView steering;
     private static final String PREF_TOUCH_STEERING = "touch_steering";
+    private static final String PREF_SWAP_STEERING = "swap_steering";
     private long uid;
     private boolean launched;
     private boolean statusBarEnabled;
@@ -136,6 +137,7 @@ public class EmulatorActivity extends AppCompatActivity {
         setContentView(R.layout.activity_emulator);
         overlayView = findViewById(R.id.overlay);
         steering = new SteeringView(findViewById(R.id.emulator_frame));
+        steering.setSwapped(getSharedPreferences("revived", MODE_PRIVATE).getBoolean(PREF_SWAP_STEERING, false));
         steering.setActive(getSharedPreferences("revived", MODE_PRIVATE).getBoolean(PREF_TOUCH_STEERING, false));
 
         String name;
@@ -340,6 +342,7 @@ public class EmulatorActivity extends AppCompatActivity {
         }
         actionScreenshot = menu.findItem(R.id.action_screenshot);
         menu.findItem(R.id.action_touch_steering).setChecked(steering.isActive());
+        menu.findItem(R.id.action_swap_steering).setChecked(steering.isSwapped());
         if (!getSupportActionBar().isShowing()) {
             actionScreenshot.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         }
@@ -360,6 +363,12 @@ public class EmulatorActivity extends AppCompatActivity {
             item.setChecked(enable);
             steering.setActive(enable);
             getSharedPreferences("revived", MODE_PRIVATE).edit().putBoolean(PREF_TOUCH_STEERING, enable).apply();
+            return true;
+        } else if (id == R.id.action_swap_steering) {
+            boolean swap = !item.isChecked();
+            item.setChecked(swap);
+            steering.setSwapped(swap);
+            getSharedPreferences("revived", MODE_PRIVATE).edit().putBoolean(PREF_SWAP_STEERING, swap).apply();
             return true;
         } else if (id == R.id.action_show_edit && keyboard instanceof FixedKeyboard) {
             params.vkShowEditKey = !item.isChecked();
