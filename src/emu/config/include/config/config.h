@@ -169,7 +169,7 @@ namespace eka2l1::config {
         bool texture_pack_replace { true };
         bool post_processing { true };
         int pfx_contrast { 115 };
-        int pfx_saturation { 118 };
+        int pfx_saturation { 104 };
         int pfx_dehaze { 30 };
         int pfx_clarity { 40 };
         int pfx_sharpen { 35 };

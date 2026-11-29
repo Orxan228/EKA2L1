@@ -109,7 +109,7 @@ namespace eka2l1::drivers {
         GLint detail_postfx_loc_ = -1;
         GLint in_position_loc_postfx_ = -1;
         GLint in_texcoord_loc_postfx_ = -1;
-        float postfx_grade_[4] = { 1.15f, 1.18f, 0.30f, 0.0f };
+        float postfx_grade_[4] = { 1.15f, 1.04f, 0.30f, 0.0f };
         float postfx_detail_[2] = { 0.40f, 0.35f };
         GLint pixel_delta_upscaled_loc_;
 
