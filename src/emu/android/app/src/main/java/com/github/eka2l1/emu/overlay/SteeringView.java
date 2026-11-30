@@ -63,6 +63,14 @@ public class SteeringView {
     private float joystickCurve = 0.5f;
 
     private final ViewGroup parent;
+    // The game's surface, which gets the touches the stick zone decides are not steering.
+    private final View gameView;
+    // Width of the black side bar next to the game image, in px.
+    private int barWidth;
+    // Pointer id used for touches forwarded to the game, kept clear of real finger ids.
+    private static final int FORWARD_POINTER_ID = 9;
+    // How long a finger may rest before it counts as a tap or hold for the game.
+    private static final long DECIDE_MS = 180;
     private final Button left;
     private final Button right;
 
@@ -103,8 +111,9 @@ public class SteeringView {
         }
     };
 
-    public SteeringView(ViewGroup parent) {
+    public SteeringView(ViewGroup parent, View gameView) {
         this.parent = parent;
+        this.gameView = gameView;
         Context context = parent.getContext();
         left = new Button(context, true);
         right = new Button(context, false);
@@ -131,6 +140,7 @@ public class SteeringView {
             bar = w * 0.10f;
         }
         int bw = Math.round(bar);
+        barWidth = bw;
         int top = Math.round(h * 0.38f);
         int bh = Math.round(h * 0.58f);
 
@@ -338,10 +348,14 @@ public class SteeringView {
                 cx = originX;
                 cy = originY;
             } else {
-                // Faint hint of where the stick lives while nobody is touching it.
-                cx = getWidth() * 0.45f;
+                // Small hint on the black bar only, so nothing covers the game's own buttons.
+                if (barWidth < knobRadius * 3.0f) {
+                    return;
+                }
+                knobRadius = barWidth * 0.14f;
+                travel = barWidth * 0.5f - knobRadius * 1.6f;
+                cx = barWidth * 0.5f;
                 cy = getHeight() * 0.55f;
-                travel *= 0.5f;
             }
 
             // Horizontal track the knob slides along.
@@ -404,36 +418,108 @@ public class SteeringView {
             canvas.drawPath(arrowPath, arrow);
         }
 
+        // What the finger in the stick zone turned out to be.
+        private static final int GESTURE_NONE = 0;
+        private static final int GESTURE_PENDING = 1;
+        private static final int GESTURE_STEER = 2;
+        private static final int GESTURE_GAME = 3;
+        private int gesture = GESTURE_NONE;
+        private final int[] myLocation = new int[2];
+        private final int[] gameLocation = new int[2];
+
+        private final Runnable decideHold = () -> {
+            if (gesture == GESTURE_PENDING) {
+                // Resting finger: a press or hold meant for the game under it.
+                gesture = GESTURE_GAME;
+                forward(originX, originY, 0);
+            }
+        };
+
+        /** Hand a touch in this view's coordinates to the game surface (0 down, 1 move, 2 up). */
+        private void forward(float x, float y, int action) {
+            getLocationOnScreen(myLocation);
+            gameView.getLocationOnScreen(gameLocation);
+            int gx = Math.round(x + myLocation[0] - gameLocation[0]);
+            int gy = Math.round(y + myLocation[1] - gameLocation[1]);
+            Emulator.touchScreen(gx, gy, (action == 2) ? 0 : 0x7FFFFFFF, action, FORWARD_POINTER_ID);
+        }
+
+        private void steerTo(float x) {
+            float rangePx = joystickRangeDp * getResources().getDisplayMetrics().density;
+            // Sliding left gives a positive value, which steers left.
+            float value = (originX - x) / rangePx;
+            joyRaw = Math.max(-1.0f, Math.min(value, 1.0f));
+            // Blend in a cubic so small slides steer gently and the far end stays sharp.
+            joyValue = (1.0f - joystickCurve) * joyRaw + joystickCurve * joyRaw * joyRaw * joyRaw;
+        }
+
+        /*
+         * The stick zone overlaps the game picture, where the game has its own buttons
+         * (dialog crosses, the first menu icons, a slider). So a finger only steers once
+         * it slides sideways. A tap, a resting hold or a mostly vertical drag is passed
+         * through to the game at the same spot instead.
+         */
         private boolean onStickTouch(MotionEvent event) {
+            float slop = 12.0f * getResources().getDisplayMetrics().density;
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    held = true;
                     pointerId = event.getPointerId(0);
                     originX = event.getX(0);
                     originY = event.getY(0);
                     joyValue = 0.0f;
                     joyRaw = 0.0f;
-                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-                    break;
+                    gesture = GESTURE_PENDING;
+                    postDelayed(decideHold, DECIDE_MS);
+                    return true;
                 case MotionEvent.ACTION_MOVE: {
                     int index = event.findPointerIndex(pointerId);
                     if (index < 0) {
                         return true;
                     }
-                    float rangePx = joystickRangeDp * getResources().getDisplayMetrics().density;
-                    // Sliding left gives a positive value, which steers left.
-                    float value = (originX - event.getX(index)) / rangePx;
-                    joyRaw = Math.max(-1.0f, Math.min(value, 1.0f));
-                    // Blend in a cubic so small slides steer gently and the far end stays sharp.
-                    joyValue = (1.0f - joystickCurve) * joyRaw + joystickCurve * joyRaw * joyRaw * joyRaw;
+                    float x = event.getX(index);
+                    float y = event.getY(index);
+                    if (gesture == GESTURE_PENDING) {
+                        float dx = Math.abs(x - originX);
+                        float dy = Math.abs(y - originY);
+                        if (dx > slop && dx > dy) {
+                            removeCallbacks(decideHold);
+                            gesture = GESTURE_STEER;
+                            held = true;
+                            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                        } else if (dy > slop) {
+                            removeCallbacks(decideHold);
+                            gesture = GESTURE_GAME;
+                            forward(originX, originY, 0);
+                        } else {
+                            return true;
+                        }
+                    }
+                    if (gesture == GESTURE_GAME) {
+                        forward(x, y, 1);
+                        return true;
+                    }
+                    steerTo(x);
                     break;
                 }
                 case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
+                case MotionEvent.ACTION_CANCEL: {
+                    removeCallbacks(decideHold);
+                    int index = Math.max(0, event.findPointerIndex(pointerId));
+                    float x = event.getX(index);
+                    float y = event.getY(index);
+                    if (gesture == GESTURE_PENDING && event.getActionMasked() == MotionEvent.ACTION_UP) {
+                        // Quick tap.
+                        forward(originX, originY, 0);
+                        forward(x, y, 2);
+                    } else if (gesture == GESTURE_GAME) {
+                        forward(x, y, 2);
+                    }
+                    gesture = GESTURE_NONE;
                     held = false;
                     pointerId = -1;
                     joyRaw = 0.0f;
                     break;
+                }
                 default:
                     return true;
             }

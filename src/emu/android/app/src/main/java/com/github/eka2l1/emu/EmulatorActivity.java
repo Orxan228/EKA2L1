@@ -128,7 +128,11 @@ public class EmulatorActivity extends AppCompatActivity {
 
         boolean launchFromFile = intent.getData() != null;
 
-        if (externalIntent) {
+        // Android can kill a backgrounded emulator and later recreate this screen on its
+        // own, for example after the phone sat idle with the game open. The native side
+        // is gone by then, so bring it up here like a shortcut launch would, instead of
+        // crashing on the first native call below.
+        if (externalIntent || !Emulator.isInitialized()) {
             Emulator.initializeForShortcutLaunch(this);
         }
 
@@ -137,7 +141,7 @@ public class EmulatorActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_emulator);
         overlayView = findViewById(R.id.overlay);
-        steering = new SteeringView(findViewById(R.id.emulator_frame));
+        steering = new SteeringView(findViewById(R.id.emulator_frame), findViewById(R.id.surface_view));
         steering.setSwapped(getSharedPreferences("revived", MODE_PRIVATE).getBoolean(PREF_SWAP_STEERING, false));
         steering.setJoystick(getSharedPreferences("revived", MODE_PRIVATE).getBoolean(PREF_JOYSTICK_STEERING, true));
         steering.setActive(getSharedPreferences("revived", MODE_PRIVATE).getBoolean(PREF_TOUCH_STEERING, false));
