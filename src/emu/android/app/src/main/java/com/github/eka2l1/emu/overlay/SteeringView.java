@@ -53,12 +53,14 @@ public class SteeringView {
     private static final String TUNING_FILE = "steering.txt";
 
     // Sideways component at full lock, in g. Drifts in NFS Shift need a sharp roll.
-    private float fullLock = 0.85f;
+    private float fullLock = 0.75f;
     // Seconds to go from straight to full lock, and to centre again.
     private float rampIn = 0.08f;
-    private float rampOut = 0.08f;
+    private float rampOut = 0.12f;
     // Joystick: how far the thumb has to slide for full lock, in dp.
-    private float joystickRangeDp = 40.0f;
+    private float joystickRangeDp = 110.0f;
+    // Joystick response curve, 0 = linear, 1 = fully cubic (gentle near the middle).
+    private float joystickCurve = 0.5f;
 
     private final ViewGroup parent;
     private final Button left;
@@ -68,6 +70,8 @@ public class SteeringView {
     private boolean swapped;
     private boolean joystick;
     private float joyValue;
+    // Thumb offset before the response curve, only used to draw the knob.
+    private float joyRaw;
     private float steer;
     private long lastFrameNanos;
 
@@ -120,9 +124,9 @@ public class SteeringView {
         if (w == 0 || h == 0) {
             return;
         }
-        // The game image is a little narrower than 16:9 once scaled, so assume 1.72:1
-        // to keep the controls off its edges.
-        float bar = (w - h * 1.72f) / 2.0f;
+        // The scaled game image is about 1.69:1 on a 19.5:9 phone (measured on an S24 FE),
+        // so the buttons are sized to that to stay off its edges.
+        float bar = (w - h * 1.69f) / 2.0f;
         if (bar < w * 0.10f) {
             bar = w * 0.10f;
         }
@@ -131,10 +135,18 @@ public class SteeringView {
         int bh = Math.round(h * 0.58f);
 
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) left.getLayoutParams();
-        lp.width = bw;
-        lp.height = bh;
+        if (joystick) {
+            // A floating stick: a wide lower-left zone where the thumb rests naturally.
+            // Nothing is drawn over the game until the thumb is down.
+            lp.width = Math.round(Math.max(bar, w * 0.30f));
+            lp.topMargin = Math.round(h * 0.45f);
+            lp.height = h - lp.topMargin;
+        } else {
+            lp.width = bw;
+            lp.height = bh;
+            lp.topMargin = top;
+        }
         lp.leftMargin = 0;
-        lp.topMargin = top;
         left.setLayoutParams(lp);
 
         lp = (FrameLayout.LayoutParams) right.getLayoutParams();
@@ -175,7 +187,8 @@ public class SteeringView {
      * Read optional overrides from steering.txt in the emulator folder, one
      * key=value per line: full_lock (g, 0.1 to 0.98), ramp_in and ramp_out
      * (seconds, 0 to 1), joystick_range (dp of thumb travel for full lock,
-     * 5 to 200). Missing or bad values keep the defaults.
+     * 5 to 300), joystick_curve (0 linear to 1 cubic). Missing or bad values
+     * keep the defaults.
      */
     private void loadTuning() {
         File file = new File(Emulator.getEmulatorDir(), TUNING_FILE);
@@ -210,7 +223,10 @@ public class SteeringView {
                         rampOut = Math.max(0.001f, Math.min(value, 1.0f));
                         break;
                     case "joystick_range":
-                        joystickRangeDp = Math.max(5.0f, Math.min(value, 200.0f));
+                        joystickRangeDp = Math.max(5.0f, Math.min(value, 300.0f));
+                        break;
+                    case "joystick_curve":
+                        joystickCurve = Math.max(0.0f, Math.min(value, 1.0f));
                         break;
                     default:
                         break;
@@ -230,7 +246,9 @@ public class SteeringView {
         left.release();
         right.release();
         joyValue = 0.0f;
+        joyRaw = 0.0f;
         right.setVisibility((active && !joystick) ? View.VISIBLE : View.GONE);
+        place();
         left.invalidate();
         kick();
     }
@@ -286,6 +304,7 @@ public class SteeringView {
         boolean held;
         private int pointerId = -1;
         private float originX;
+        private float originY;
 
         Button(Context context, boolean pointsLeft) {
             super(context);
@@ -310,32 +329,46 @@ public class SteeringView {
         }
 
         private void drawStick(Canvas canvas) {
-            float radius = Math.min(rect.width(), rect.height()) * 0.25f;
-            fill.setColor(held ? 0x44FFFFFF : 0x22FFFFFF);
-            outline.setColor(held ? 0xCCFFFFFF : 0x66FFFFFF);
+            float density = getResources().getDisplayMetrics().density;
+            float knobRadius = 24.0f * density;
+            float travel = joystickRangeDp * density;
+            float cx;
+            float cy;
+            if (held) {
+                cx = originX;
+                cy = originY;
+            } else {
+                // Faint hint of where the stick lives while nobody is touching it.
+                cx = getWidth() * 0.45f;
+                cy = getHeight() * 0.55f;
+                travel *= 0.5f;
+            }
+
+            // Horizontal track the knob slides along.
+            rect.set(cx - travel - knobRadius, cy - knobRadius * 1.15f, cx + travel + knobRadius, cy + knobRadius * 1.15f);
+            float radius = rect.height() / 2.0f;
+            fill.setColor(held ? 0x33FFFFFF : 0x14FFFFFF);
+            outline.setColor(held ? 0x99FFFFFF : 0x40FFFFFF);
             canvas.drawRoundRect(rect, radius, radius, fill);
             canvas.drawRoundRect(rect, radius, radius, outline);
 
-            // Small arrows at both ends hint at sliding sideways.
-            float cy = rect.centerY();
-            float size = rect.width() * 0.10f;
-            arrow.setColor(0x80FFFFFF);
+            // Arrows at both ends hint at sliding sideways.
+            float size = knobRadius * 0.45f;
+            arrow.setColor(held ? 0x99FFFFFF : 0x55FFFFFF);
             arrowPath.reset();
-            arrowPath.moveTo(rect.left + size * 0.6f, cy);
-            arrowPath.lineTo(rect.left + size * 1.8f, cy - size);
-            arrowPath.lineTo(rect.left + size * 1.8f, cy + size);
+            arrowPath.moveTo(rect.left + size * 0.8f, cy);
+            arrowPath.lineTo(rect.left + size * 2.0f, cy - size);
+            arrowPath.lineTo(rect.left + size * 2.0f, cy + size);
             arrowPath.close();
-            arrowPath.moveTo(rect.right - size * 0.6f, cy);
-            arrowPath.lineTo(rect.right - size * 1.8f, cy - size);
-            arrowPath.lineTo(rect.right - size * 1.8f, cy + size);
+            arrowPath.moveTo(rect.right - size * 0.8f, cy);
+            arrowPath.lineTo(rect.right - size * 2.0f, cy - size);
+            arrowPath.lineTo(rect.right - size * 2.0f, cy + size);
             arrowPath.close();
             canvas.drawPath(arrowPath, arrow);
 
-            // The knob follows the steering, so the bar shows how hard you are turning.
-            float knobRadius = rect.width() * 0.22f;
-            float travel = rect.width() / 2.0f - knobRadius;
-            float kx = rect.centerX() - (held ? joyValue : 0.0f) * travel;
-            knob.setColor(held ? 0xFFFFFFFF : 0xB3FFFFFF);
+            // The knob sits under the thumb, so the track shows how hard you are turning.
+            float kx = cx - (held ? joyRaw : 0.0f) * travel;
+            knob.setColor(held ? 0xE6FFFFFF : 0x66FFFFFF);
             canvas.drawCircle(kx, cy, knobRadius, knob);
         }
 
@@ -377,7 +410,9 @@ public class SteeringView {
                     held = true;
                     pointerId = event.getPointerId(0);
                     originX = event.getX(0);
+                    originY = event.getY(0);
                     joyValue = 0.0f;
+                    joyRaw = 0.0f;
                     performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                     break;
                 case MotionEvent.ACTION_MOVE: {
@@ -388,13 +423,16 @@ public class SteeringView {
                     float rangePx = joystickRangeDp * getResources().getDisplayMetrics().density;
                     // Sliding left gives a positive value, which steers left.
                     float value = (originX - event.getX(index)) / rangePx;
-                    joyValue = Math.max(-1.0f, Math.min(value, 1.0f));
+                    joyRaw = Math.max(-1.0f, Math.min(value, 1.0f));
+                    // Blend in a cubic so small slides steer gently and the far end stays sharp.
+                    joyValue = (1.0f - joystickCurve) * joyRaw + joystickCurve * joyRaw * joyRaw * joyRaw;
                     break;
                 }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
                     held = false;
                     pointerId = -1;
+                    joyRaw = 0.0f;
                     break;
                 default:
                     return true;
